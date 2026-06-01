@@ -1,3 +1,5 @@
+import pytest
+
 from axentra import __version__
 from axentra.config import Settings
 
@@ -14,12 +16,7 @@ def test_settings_defaults() -> None:
     assert settings.embedding_dim == 16
 
 
-def test_settings_env_override(monkeypatch: object) -> None:
-    import os
-
-    os.environ["AXENTRA_DATABASE_URL"] = "postgresql+psycopg://u:p@localhost:5432/test"
-    try:
-        settings = Settings()
-        assert settings.database_url == "postgresql+psycopg://u:p@localhost:5432/test"
-    finally:
-        del os.environ["AXENTRA_DATABASE_URL"]
+def test_settings_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AXENTRA_DATABASE_URL", "postgresql+psycopg://u:p@localhost:5432/test")
+    settings = Settings()
+    assert settings.database_url == "postgresql+psycopg://u:p@localhost:5432/test"
