@@ -27,3 +27,10 @@ secrets/
 .DS_Store
 .idea/
 .vscode/
+
+# Build / cache artefacts (uv.lock IS committed — do NOT add it here)
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+artifacts/

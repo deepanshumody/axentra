@@ -1,0 +1,47 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: axentra
+          POSTGRES_PASSWORD: axentra
+          POSTGRES_DB: axentra
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U axentra"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      AXENTRA_DATABASE_URL: postgresql+psycopg://axentra:axentra@localhost:5432/axentra
+      POSTGRESQL_HOST: localhost
+      POSTGRESQL_USER: axentra
+      POSTGRESQL_PASSWORD: axentra
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+        with:
+          version: "0.8.0"
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Sync dependencies
+        run: uv sync --frozen --all-extras --dev
+      - name: Ruff lint
+        run: uv run ruff check src tests
+      - name: Ruff format check
+        run: uv run ruff format --check src tests
+      - name: Mypy (strict on src)
+        run: uv run mypy
+      - name: Pytest (unit + integration)
+        run: uv run pytest -v -m "integration or not integration"
