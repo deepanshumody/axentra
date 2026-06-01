@@ -1,0 +1,29 @@
+# Founder research / strategy docs (private; large binaries) — un-ignore if you want them tracked
+*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+
+# Data / models / secrets
+data/raw/
+data/corpus/
+*.duckdb
+*.sqlite
+secrets/
+*.pem
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
