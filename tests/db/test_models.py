@@ -29,6 +29,7 @@ def _make_provenance(session: Session) -> ProvenanceRecord:
     return prov
 
 
+@pytest.mark.integration
 def test_provenance_id_not_null_enforced(session: Session) -> None:
     study = Study(
         nct_id="NCT00000010",
@@ -69,6 +70,7 @@ def test_provenance_id_not_null_enforced(session: Session) -> None:
     session.rollback()
 
 
+@pytest.mark.integration
 def test_round_trip_study_version_eligibility(session: Session) -> None:
     study = Study(
         nct_id="NCT00000011",
@@ -122,6 +124,7 @@ def test_round_trip_study_version_eligibility(session: Session) -> None:
     assert fetched_elig.provenance_id == prov.id
 
 
+@pytest.mark.integration
 def test_evidence_table_is_singular(session: Session) -> None:
     # R15: the evidence table is 'evidence_row' (singular) everywhere.
     insp = inspect(session.get_bind())
