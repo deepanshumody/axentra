@@ -115,6 +115,8 @@ class VisitRow(Base, _TenantMixin):
 
 
 class EvidenceRow(Base, _TenantMixin):
+    """Evidence rows ARE the provenance record for a flag — intentionally NO provenance_id FK."""
+
     __tablename__ = "evidence_row"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

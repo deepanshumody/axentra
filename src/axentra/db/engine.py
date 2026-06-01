@@ -8,8 +8,8 @@ from axentra.config import Settings
 
 def make_engine(settings: Settings | None = None) -> Engine:
     s = settings or Settings()
-    return create_engine(s.database_url, future=True)
+    return create_engine(s.database_url)
 
 
 def make_sessionmaker(settings: Settings | None = None) -> sessionmaker:  # type: ignore[type-arg]
-    return sessionmaker(bind=make_engine(settings), future=True)
+    return sessionmaker(bind=make_engine(settings))

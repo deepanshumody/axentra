@@ -155,6 +155,7 @@ def upgrade() -> None:
             id SERIAL PRIMARY KEY,
             nct_id VARCHAR NOT NULL,
             version VARCHAR NOT NULL,
+            -- dimension must match Settings.embedding_dim (default 16)
             embedding vector(16) NOT NULL,
             payload JSONB NOT NULL,
             tenant_id VARCHAR NOT NULL DEFAULT 'public',
