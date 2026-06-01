@@ -1,0 +1,87 @@
+{
+  "studyVersions": [
+    {
+      "version": "1",
+      "submittedDate": "2023-03-15",
+      "study": {
+        "protocolSection": {
+          "identificationModule": {
+            "nctId": "NCT01000001",
+            "briefTitle": "A Phase 2 Study of Anti-PD-L1 in Advanced NSCLC"
+          },
+          "sponsorCollaboratorsModule": {
+            "leadSponsor": {"name": "Oncovera Therapeutics", "class": "INDUSTRY"}
+          },
+          "axentraExtensions": {
+            "therapeuticArea": "oncology",
+            "designDate": "2023-03-15",
+            "phase": "PHASE_2",
+            "indication": {"text": "Non-small cell lung cancer", "meshId": "D002289"},
+            "biomarkers": [{"symbol": "PD-L1", "hgncId": "HGNC:17635"}],
+            "design": {"randomized": true, "blinding": "DOUBLE", "nArms": 2, "plannedEnrollment": 240},
+            "arms": [
+              {"name": "Anti-PD-L1", "armType": "EXPERIMENTAL"},
+              {"name": "Placebo", "armType": "PLACEBO_COMPARATOR"}
+            ],
+            "endpoints": [
+              {"name": "Overall Survival", "kind": "SURVIVAL", "isPrimary": true},
+              {"name": "Progression-Free Survival", "kind": "SURVIVAL", "isPrimary": false}
+            ],
+            "eligibility": [
+              {"text": "Histologically confirmed stage IIIB/IV NSCLC", "isInclusion": true, "structured": null},
+              {"text": "ECOG performance status 0-1", "isInclusion": true, "structured": {"ecogMax": 1}},
+              {"text": "Measurable disease per RECIST 1.1", "isInclusion": true, "structured": null}
+            ],
+            "visits": [
+              {"name": "Screening", "day": -14, "windowDays": 14, "procedures": ["Labs", "CT Scan"]},
+              {"name": "Cycle 1 Day 1", "day": 1, "windowDays": 3, "procedures": ["Dosing", "Labs"]}
+            ],
+            "geographies": ["US", "DE"]
+          }
+        }
+      }
+    },
+    {
+      "version": "2",
+      "submittedDate": "2023-09-01",
+      "study": {
+        "protocolSection": {
+          "identificationModule": {
+            "nctId": "NCT01000001",
+            "briefTitle": "A Phase 2 Study of Anti-PD-L1 in Advanced NSCLC"
+          },
+          "sponsorCollaboratorsModule": {
+            "leadSponsor": {"name": "Oncovera Therapeutics", "class": "INDUSTRY"}
+          },
+          "axentraExtensions": {
+            "therapeuticArea": "oncology",
+            "designDate": "2023-03-15",
+            "phase": "PHASE_2",
+            "indication": {"text": "Non-small cell lung cancer", "meshId": "D002289"},
+            "biomarkers": [{"symbol": "PD-L1", "hgncId": "HGNC:17635"}],
+            "design": {"randomized": true, "blinding": "DOUBLE", "nArms": 2, "plannedEnrollment": 240},
+            "arms": [
+              {"name": "Anti-PD-L1", "armType": "EXPERIMENTAL"},
+              {"name": "Placebo", "armType": "PLACEBO_COMPARATOR"}
+            ],
+            "endpoints": [
+              {"name": "Overall Survival", "kind": "SURVIVAL", "isPrimary": true},
+              {"name": "Progression-Free Survival", "kind": "SURVIVAL", "isPrimary": false}
+            ],
+            "eligibility": [
+              {"text": "Histologically confirmed stage IIIB/IV NSCLC", "isInclusion": true, "structured": null},
+              {"text": "ECOG performance status 0 only", "isInclusion": true, "structured": {"ecogMax": 0}},
+              {"text": "Measurable disease per RECIST 1.1", "isInclusion": true, "structured": null},
+              {"text": "No prior immunotherapy", "isInclusion": false, "structured": null}
+            ],
+            "visits": [
+              {"name": "Screening", "day": -7, "windowDays": 7, "procedures": ["Labs", "CT Scan"]},
+              {"name": "Cycle 1 Day 1", "day": 1, "windowDays": 3, "procedures": ["Dosing", "Labs"]}
+            ],
+            "geographies": ["US", "DE"]
+          }
+        }
+      }
+    }
+  ]
+}
