@@ -5,6 +5,11 @@ present determines the category. An empty diff is ADMINISTRATIVE and not
 substantial; any design-relevant field present makes the amendment substantial.
 Validated against ``data/fixtures/adjudicated_diffs.csv`` at >= 0.85 agreement.
 
+Note: ``data/fixtures/adjudicated_diffs.csv`` is a synthetic validation set
+exercising the classifier's field→category priority resolution; a
+clinician-adjudicated set of real ClinicalTrials.gov amendment pairs (~300–500
+manually-adjudicated diffs) is future data-curation work per the product design.
+
 Biomarker note: ``"biomarkers"`` (biomarker-stratified eligibility) is treated as
 ELIGIBILITY / substantial, as biomarker requirement changes are substantial in
 oncology.
