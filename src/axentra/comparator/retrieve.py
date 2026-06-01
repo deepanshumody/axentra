@@ -4,7 +4,11 @@ from axentra.comparator.embeddings import Embedder, Reranker
 from axentra.comparator.store import VectorStore
 from axentra.cto.feature_view import TrialFeatureView
 from axentra.cto.schema import CanonicalTrialObject
-from axentra.types import AmendmentEvent, ComparatorCohort, ComparatorTrial, RiskCategory
+from axentra.types import ComparatorCohort, ComparatorTrial, RiskCategory
+
+# NOTE: The vector-store payload is expected to carry a "text" key (trial
+# indication/endpoints/etc.) and an "amended" key; the indexer (Task 18 CLI)
+# populates these fields when building the comparator corpus.
 
 
 class InsufficientSupport(Exception):
@@ -31,6 +35,17 @@ def _query_text(cto: CanonicalTrialObject, category: RiskCategory) -> str:
 
 def _fingerprint(cto: CanonicalTrialObject, category: RiskCategory) -> str:
     return f"{cto.therapeutic_area}:{cto.indication.text}:{category.value}"
+
+
+def _candidate_fallback(row: tuple[str, str, float, dict[str, object]]) -> str:
+    """Best-effort candidate text when the payload lacks a 'text' key."""
+    nct_id, _version, _score, payload = row
+    parts = [
+        str(payload.get("therapeutic_area", "")),
+        str(payload.get("indication", "")),
+        nct_id,
+    ]
+    return " ".join(p for p in parts if p).strip()
 
 
 class ComparatorRetriever:
@@ -62,31 +77,36 @@ class ComparatorRetriever:
         if len(filtered) < self._min_support:
             raise InsufficientSupport(category, len(filtered), self._min_support)
 
-        candidate_texts = [f"{row[0]} {row[3].get('therapeutic_area', '')}" for row in filtered]
+        # Use the rich payload "text" field so the reranker has meaningful signal.
+        # Fall back to a best-effort string from other payload fields if absent.
+        candidate_texts = [
+            str(row[3].get("text", "")) or _candidate_fallback(row) for row in filtered
+        ]
         rerank_scores = self._reranker.rerank(query, candidate_texts)
 
+        # Sort by rerank score descending; use ANN cosine score as a tiebreaker.
         ranked = sorted(
             zip(filtered, rerank_scores, strict=True),
             key=lambda pair: (pair[1], pair[0][2]),
             reverse=True,
         )
 
+        # Build members in rerank order — similarity carries the rerank score so
+        # downstream consumers see the best-available relevance signal.
         members: list[ComparatorTrial] = []
-        for row, _score in ranked:
-            nct_id, version, ann_score, payload = row
-            amended = bool(payload.get("amended", False))
-            events: list[AmendmentEvent] = []
+        for row, rerank_score in ranked:
+            nct_id, version, _ann_score, payload = row
             members.append(
                 ComparatorTrial(
                     nct_id=nct_id,
                     version=version,
-                    similarity=float(ann_score),
-                    amended=amended,
-                    amendment_events=events,
+                    similarity=float(rerank_score),
+                    # amendment_events is populated by a later indexing step (Task 18).
+                    amended=bool(payload.get("amended", False)),
+                    amendment_events=[],
                 )
             )
-
-        members.sort(key=lambda m: m.similarity, reverse=True)
+        # ranked is already ordered by rerank score descending; no secondary sort needed.
         return ComparatorCohort(
             query_fingerprint=_fingerprint(cto, category),
             members=members,

@@ -91,7 +91,9 @@ class PgVectorStore:
                 "consent_flag": False,
             },
         )
-        self._session.commit()
+        # The caller owns transaction boundaries; flush so the row is visible
+        # within the same session/transaction without committing.
+        self._session.flush()
 
     def query(self, vector: list[float], k: int) -> list[tuple[str, str, float, dict[str, object]]]:
         from sqlalchemy import text
@@ -102,7 +104,7 @@ class PgVectorStore:
                 "SELECT nct_id, version, "
                 "1 - (embedding <=> CAST(:vec AS vector)) AS score, payload "
                 "FROM comparator_vectors "
-                "ORDER BY embedding <=> CAST(:vec AS vector) ASC "
+                "ORDER BY score DESC "
                 "LIMIT :k"
             ),
             {"vec": literal, "k": k},

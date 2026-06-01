@@ -102,16 +102,76 @@ def test_find_raises_insufficient_support() -> None:
 
 
 def test_find_orders_by_rerank_score() -> None:
-    store = _seed_store(n_oncology=22, n_immunology=0)
+    """Rerank score drives ordering even when ANN cosine score disagrees.
+
+    Candidate A has ANN cosine similarity = 1.0 (its embedding is identical to
+    the query embedding), but its payload ``text`` has zero token overlap with
+    the query → rerank score = 0.0.
+
+    Candidate B has ANN cosine similarity ≈ 0.225 (unrelated embedding), but
+    its ``text`` is the exact query string → rerank score = 1.0.
+
+    In the old code (``similarity = ann_score``, re-sorted by similarity) A
+    would come first.  With the fix (``similarity = rerank_score``, members
+    built in rerank order) B must come first and ``members[0].similarity``
+    must equal B's rerank score (1.0).
+    """
+    emb = FakeEmbedder(dim=8)
+
+    # Derive the query vector that the retriever will use so we can craft A's
+    # embedding to be identical (maximum ANN cosine similarity).
+    from axentra.comparator.retrieve import _query_text
+
+    query_text = _query_text(_cto("oncology"), RiskCategory.ELIGIBILITY_RESTRICTIVENESS)
+    query_vec = emb.embed([query_text])[0]
+
+    store = InMemoryVectorStore()
+
+    # Candidate A: ANN cosine = 1.0, rerank score = 0.0 (no query token overlap)
+    store.add(
+        "RERANK_A",
+        "1",
+        query_vec,  # identical to query → highest cosine
+        {"therapeutic_area": "oncology", "text": "alpha beta gamma delta zeta", "amended": False},
+    )
+
+    # Candidate B: ANN cosine ≈ 0.225, rerank score = 1.0 (exact query match)
+    low_cosine_vec = emb.embed(["completely different unrelated text"])[0]
+    store.add(
+        "RERANK_B",
+        "1",
+        low_cosine_vec,
+        {"therapeutic_area": "oncology", "text": query_text, "amended": False},
+    )
+
+    # Add 20 background oncology trials to satisfy min_support=20.
+    for i in range(20):
+        bg_vec = emb.embed([f"background oncology trial {i}"])[0]
+        store.add(
+            f"BG{i}",
+            "1",
+            bg_vec,
+            {"therapeutic_area": "oncology", "text": f"background trial {i}", "amended": False},
+        )
+
     retriever = ComparatorRetriever(
         store=store,
-        embedder=FakeEmbedder(dim=8),
+        embedder=emb,
         reranker=FakeReranker(),
         min_support=20,
     )
     cohort = retriever.find(_cto("oncology"), RiskCategory.ELIGIBILITY_RESTRICTIVENESS)
-    sims = [m.similarity for m in cohort.members]
-    assert sims == sorted(sims, reverse=True)
+
+    nct_ids = [m.nct_id for m in cohort.members]
+    # B must come before A: rerank score beats ANN cosine
+    assert "RERANK_B" in nct_ids, "RERANK_B not in cohort members"
+    assert "RERANK_A" in nct_ids, "RERANK_A not in cohort members"
+    assert nct_ids.index("RERANK_B") < nct_ids.index("RERANK_A"), (
+        "RERANK_B should rank ahead of RERANK_A (rerank score 1.0 > 0.0)"
+    )
+    # similarity on the top member should be the rerank score, not the ANN score
+    assert cohort.members[0].nct_id == "RERANK_B"
+    assert cohort.members[0].similarity == 1.0
 
 
 def test_insufficient_support_attributes() -> None:
