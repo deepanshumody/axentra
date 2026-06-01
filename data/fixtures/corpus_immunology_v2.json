@@ -1,0 +1,53 @@
+{
+  "nct_id": "NCT08000002",
+  "version": "2",
+  "submitted_date": "2022-11-30",
+  "title": "A Phase 3 Study of Drug AX-2 in Rheumatoid Arthritis",
+  "protocolSection": {
+    "identificationModule": {
+      "nctId": "NCT08000002",
+      "briefTitle": "A Phase 3 Study of Drug AX-2 in Rheumatoid Arthritis"
+    },
+    "sponsorCollaboratorsModule": {
+      "leadSponsor": {"name": "Axentra Immunology", "class": "INDUSTRY"}
+    },
+    "axentraExtensions": {
+      "therapeuticArea": "immunology",
+      "designDate": "2022-11-30",
+      "phase": "PHASE_3",
+      "design": {
+        "randomized": true,
+        "blinding": "DOUBLE",
+        "nArms": 3,
+        "plannedEnrollment": 270
+      },
+      "indication": {
+        "text": "Rheumatoid Arthritis",
+        "meshId": "D001172"
+      },
+      "biomarkers": [
+        {"symbol": "TNF", "hgncId": "HGNC:11892"}
+      ],
+      "arms": [
+        {"name": "AX-2 Low", "armType": "EXPERIMENTAL"},
+        {"name": "AX-2 High", "armType": "EXPERIMENTAL"},
+        {"name": "Placebo", "armType": "PLACEBO_COMPARATOR"}
+      ],
+      "endpoints": [
+        {"name": "ACR20 Response at Week 24", "kind": "proportion", "isPrimary": true},
+        {"name": "ACR50 Response at Week 24", "kind": "proportion", "isPrimary": false}
+      ],
+      "eligibility": [
+        {"text": "Diagnosis of moderate-to-severe RA", "isInclusion": true, "structured": {"diagnosis": "RA"}},
+        {"text": "Inadequate response to two biologic DMARDs", "isInclusion": true, "structured": {"prior_biologics_min": 2}},
+        {"text": "Active infection requiring treatment", "isInclusion": false, "structured": null}
+      ],
+      "visits": [
+        {"name": "Screening", "day": -21, "windowDays": 7, "procedures": ["bloods", "joint_count"]},
+        {"name": "Week 24", "day": 168, "windowDays": 3, "procedures": ["bloods", "joint_count", "das28"]}
+      ],
+      "sponsor": {"name": "Axentra Immunology", "sponsorClass": "industry"},
+      "geographies": ["US", "EU", "APAC"]
+    }
+  }
+}
