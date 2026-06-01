@@ -73,7 +73,7 @@ def test_feature_view_counts_and_windows() -> None:
 
 def test_feature_view_empty_soa_returns_none() -> None:
     cto = _crafted_cto()
-    cto.soa = ScheduleOfAssessments(visits=[])
+    cto = cto.model_copy(update={"soa": ScheduleOfAssessments(visits=[])})
     fv = TrialFeatureView(cto)
     assert fv.min_visit_window_days() is None
     assert fv.max_visit_density() == 0

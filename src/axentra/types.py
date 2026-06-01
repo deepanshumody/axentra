@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Phase(StrEnum):
@@ -72,7 +72,12 @@ class ComparatorTrial(BaseModel):
 class ComparatorCohort(BaseModel):
     query_fingerprint: str
     members: list[ComparatorTrial]
-    support: int
+    support: int = 0
+
+    @model_validator(mode="after")
+    def _derive_support(self) -> ComparatorCohort:
+        self.support = len(self.members)
+        return self
 
 
 class CitedPassage(BaseModel):
@@ -116,9 +121,9 @@ class RunManifest(BaseModel):
 class BacktestResult(BaseModel):
     category: RiskCategory
     slice: str
-    precision: float
-    fpr: float
-    ece: float
-    coverage: float
+    precision: float = Field(ge=0.0, le=1.0)
+    fpr: float = Field(ge=0.0, le=1.0)
+    ece: float = Field(ge=0.0, le=1.0)
+    coverage: float = Field(ge=0.0, le=1.0)
     n: int
     passed: bool

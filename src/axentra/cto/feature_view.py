@@ -36,7 +36,7 @@ class TrialFeatureView:
         return max(len(v.procedures) for v in visits)
 
     def has_biomarker(self) -> bool:
-        return len(self._cto.biomarkers) > 0
+        return bool(self._cto.biomarkers)
 
     def primary_endpoints(self) -> list[Endpoint]:
         return [e for e in self._cto.endpoints if e.is_primary]
