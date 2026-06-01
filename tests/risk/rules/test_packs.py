@@ -18,7 +18,7 @@ from axentra.cto.schema import (
 from axentra.risk.rules.engine import Rule
 from axentra.risk.rules.packs.immunology import immunology_rules
 from axentra.risk.rules.packs.oncology import oncology_rules
-from axentra.types import RiskCategory
+from axentra.types import Phase, RiskCategory
 
 
 def _cto(
@@ -45,7 +45,7 @@ def _cto(
     ]
     return CanonicalTrialObject(
         nct_id="NCT00000002",
-        phase=Phase_value(),
+        phase=Phase.PHASE_2,
         indication=Indication(text="indication", mesh_id=None),
         biomarkers=biomarkers,
         design=StudyDesign(randomized=True, blinding="open", n_arms=2, planned_enrollment=80),
@@ -59,12 +59,6 @@ def _cto(
         design_date=date(2023, 1, 1),
         provenance={},
     )
-
-
-def Phase_value():  # type: ignore[no-untyped-def]
-    from axentra.types import Phase
-
-    return Phase.PHASE_2
 
 
 def _find(rules: list[Rule], rule_id: str) -> Rule:
@@ -168,6 +162,20 @@ def test_immunology_over_restrictive_eligibility_predicate() -> None:
     assert rule.predicate(TrialFeatureView(high)) is True
 
 
+def test_immunology_over_restrictive_eligibility_does_not_fire_when_few_exclusions() -> None:
+    # Threshold is >=8; use 3 exclusions — well below the threshold.
+    rule = _find(immunology_rules(), "imm_over_restrictive_eligibility")
+    low = _cto(
+        n_inclusion=2,
+        n_exclusion=3,
+        min_window=30,
+        biomarkers=[],
+        endpoints=[Endpoint(name="ACR20", kind="response", is_primary=True)],
+        therapeutic_area="immunology",
+    )
+    assert rule.predicate(TrialFeatureView(low)) is False
+
+
 def test_immunology_aggressive_visit_window_predicate() -> None:
     rule = _find(immunology_rules(), "imm_aggressive_visit_window")
     tight = _cto(
@@ -180,3 +188,17 @@ def test_immunology_aggressive_visit_window_predicate() -> None:
     )
     assert rule.category is RiskCategory.VISIT_WINDOW_AGGRESSIVENESS
     assert rule.predicate(TrialFeatureView(tight)) is True
+
+
+def test_immunology_aggressive_visit_window_does_not_fire_when_window_is_wide() -> None:
+    # Threshold is <=14; use 21 days — comfortably above the threshold.
+    rule = _find(immunology_rules(), "imm_aggressive_visit_window")
+    loose = _cto(
+        n_inclusion=2,
+        n_exclusion=2,
+        min_window=21,
+        biomarkers=[],
+        endpoints=[Endpoint(name="ACR20", kind="response", is_primary=True)],
+        therapeutic_area="immunology",
+    )
+    assert rule.predicate(TrialFeatureView(loose)) is False
