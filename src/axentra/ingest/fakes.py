@@ -28,6 +28,8 @@ class FakeCtGovClient:
         self._latest = latest
 
     async def fetch_study(self, nct_id: str) -> CtGovRecord:
+        if nct_id not in self._latest:
+            raise KeyError(f"nct_id {nct_id!r} not in fake data")
         raw = self._latest[nct_id]
         return CtGovRecord(nct_id=nct_id, version=str(raw["version"]), raw=raw)
 
@@ -42,6 +44,8 @@ class FakeHistoryClient:
         self._history = history
 
     async def fetch_versions(self, nct_id: str) -> list[CtGovRecord]:
+        if nct_id not in self._history:
+            raise KeyError(f"nct_id {nct_id!r} not in fake data")
         return [
             CtGovRecord(nct_id=nct_id, version=str(raw["version"]), raw=raw)
             for raw in self._history[nct_id]

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -148,3 +150,67 @@ def test_both_slices_present(
     )
     areas = {s.therapeutic_area for s in session.execute(select(Study)).scalars().all()}
     assert areas == {"oncology", "immunology"}
+
+
+# ---------------------------------------------------------------------------
+# Fix 1 regression: production HistoryClient injects "submittedDate" (camelCase)
+# ---------------------------------------------------------------------------
+
+# A minimal CT.gov v2 raw body with NO designDate in axentraExtensions.
+# The submitted date is carried via the camelCase key "submittedDate", exactly
+# as HistoryClient._reconstruct() injects it.  The StudyVersion.valid_from
+# must therefore fall back to the submitted date parsed from that camelCase key.
+_CAMEL_SUBMITTED = "2024-06-15"
+
+_RAW_NO_DESIGN_DATE: dict[str, object] = {
+    "nct_id": "NCT09999999",
+    "version": "1",
+    # camelCase key — the production path; no snake_case key present
+    "submittedDate": _CAMEL_SUBMITTED,
+    "protocolSection": {
+        "identificationModule": {"nctId": "NCT09999999", "briefTitle": "CamelCase test study"},
+        "sponsorCollaboratorsModule": {
+            "leadSponsor": {"name": "Test Sponsor", "class": "INDUSTRY"}
+        },
+        "axentraExtensions": {
+            "therapeuticArea": "oncology",
+            # designDate intentionally absent → CTO.design_date == None
+            "phase": "PHASE_1",
+            "design": {"randomized": False, "blinding": "NONE", "nArms": 1},
+            "indication": {"text": "Test indication", "meshId": None},
+            "biomarkers": [],
+            "arms": [{"name": "Arm A", "armType": "EXPERIMENTAL"}],
+            "endpoints": [{"name": "PFS", "kind": "time_to_event", "isPrimary": True}],
+            "eligibility": [{"text": "Age >= 18", "isInclusion": True, "structured": None}],
+            "visits": [],
+            "geographies": [],
+        },
+    },
+}
+
+
+@pytest.mark.integration
+def test_camel_case_submitted_date_used_as_valid_from(session: Session) -> None:
+    """Production-path key 'submittedDate' (camelCase) must populate valid_from.
+
+    When design_date is absent from the CTO the build falls back to
+    _submitted_date(raw).  This test exercises that path end-to-end with
+    a raw record whose date is carried under the camelCase 'submittedDate' key
+    (as injected by the real HistoryClient) rather than the legacy snake_case
+    'submitted_date' key used by the test fixtures.
+    """
+    fake_ctgov = FakeCtGovClient({"NCT09999999": _RAW_NO_DESIGN_DATE})
+    fake_history = FakeHistoryClient({"NCT09999999": [_RAW_NO_DESIGN_DATE]})
+
+    build_corpus(
+        ["NCT09999999"],
+        session,
+        fake_ctgov,  # type: ignore[arg-type]
+        fake_history,  # type: ignore[arg-type]
+    )
+
+    sv = session.execute(select(StudyVersion)).scalar_one()
+    # design_date must be None (no designDate in extensions)
+    assert sv.design_date is None
+    # valid_from must be set from the camelCase submittedDate key
+    assert sv.valid_from == date.fromisoformat(_CAMEL_SUBMITTED)

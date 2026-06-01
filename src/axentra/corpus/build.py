@@ -18,9 +18,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import Awaitable, Coroutine
+from collections.abc import Coroutine
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -44,19 +44,13 @@ if TYPE_CHECKING:
     from axentra.ingest.history import HistoryClient
 
 
-def _run_sync[T](awaitable: Awaitable[T]) -> T:
-    """Resolve an awaitable to its value, driving an event loop at the top level.
+def _run_sync[T](coro: Coroutine[object, object, T]) -> T:
+    """Drive an async coroutine to completion at the top level.
 
     The CT.gov / History clients (and their fakes) expose ``async`` methods;
     this is the single place the corpus build steps into the event loop.
     """
-    if isinstance(awaitable, Coroutine):
-        return cast("T", asyncio.run(awaitable))
-    return asyncio.run(_wrap(awaitable))
-
-
-async def _wrap[T](awaitable: Awaitable[T]) -> T:
-    return await awaitable
+    return asyncio.run(coro)
 
 
 def _utc_now_naive() -> datetime:
@@ -84,10 +78,14 @@ def _cto_to_json(cto: CanonicalTrialObject) -> dict[str, object]:
 
 
 def _submitted_date(raw: dict[str, object]) -> date:
-    value = raw.get("submitted_date")
+    # Prefer camelCase key injected by the real HistoryClient; fall back to
+    # snake_case key used by fakes / legacy fixtures.
+    value = raw.get("submittedDate")
+    if value is None:
+        value = raw.get("submitted_date")
     if isinstance(value, str):
         return date.fromisoformat(value)
-    raise ValueError(f"missing submitted_date in raw record: {raw.get('nct_id')!r}")
+    raise ValueError(f"missing submittedDate/submitted_date in raw record: {raw.get('nct_id')!r}")
 
 
 def _persist_version(
@@ -223,6 +221,8 @@ def _get_or_create_study(
 ) -> Study:
     existing = session.execute(select(Study).where(Study.nct_id == nct_id)).scalar_one_or_none()
     if existing is not None:
+        # Study-level fields (sponsor/indication/therapeutic_area) are write-once:
+        # they are NOT updated on re-ingest — idempotent by design.
         return existing
 
     study = Study(
@@ -254,17 +254,20 @@ def build_corpus(
     digest = hashlib.sha256()
     for nct_id in sorted(nct_ids):
         latest_record = _run_sync(ctgov.fetch_study(nct_id))
-        assert isinstance(latest_record, CtGovRecord)
+        if not isinstance(latest_record, CtGovRecord):
+            raise TypeError(f"expected CtGovRecord, got {type(latest_record)!r}")
         latest_cto = to_cto(latest_record)
 
         study = _get_or_create_study(session, nct_id, latest_cto)
 
         version_records = _run_sync(history.fetch_versions(nct_id))
-        assert isinstance(version_records, list)
+        if not isinstance(version_records, list):
+            raise TypeError(f"expected list of CtGovRecord, got {type(version_records)!r}")
 
         ctos: list[tuple[CtGovRecord, CanonicalTrialObject]] = []
         for record in version_records:
-            assert isinstance(record, CtGovRecord)
+            if not isinstance(record, CtGovRecord):
+                raise TypeError(f"expected CtGovRecord, got {type(record)!r}")
             cto = to_cto(record)
             _persist_version(session, study, record, cto)
             ctos.append((record, cto))
