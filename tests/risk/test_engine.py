@@ -241,6 +241,50 @@ def test_dedupe_one_flag_per_category() -> None:
     assert len(elig) == 1
 
 
+def test_gate_abstention_for_stats_flag() -> None:
+    """Gate with threshold=1.0 must abstain even when the cohort is present.
+
+    No calibrated probability can exceed 1.0, so the lower-bound check always
+    fails and the gate must emit an Abstention for VISIT_WINDOW_AGGRESSIVENESS.
+    There must be NO FlagCandidate of that category in the results.
+    """
+    engine = RiskEngine(
+        rule_engine=_rule_engine(),
+        soa_scorer=SoaBurdenScorer(
+            weights={"ecg": 1.0, "labs": 0.5, "ct": 2.0, "pk": 1.5, "biopsy": 3.0},
+            threshold=1e9,
+        ),
+        stat_model=StatModel(),
+        # threshold=1.0 means calibrated_prob - conformal_delta is always < 1.0,
+        # so the gate MUST abstain regardless of support.
+        # min_support=1 ensures the support condition is satisfied (cohort has 40).
+        gate=CalibratedAbstentionGate(threshold=1.0, min_support=1),
+        retriever=_FakeRetriever(starve=RiskCategory.ENDPOINT_BIOMARKER_MISMATCH),
+    )
+    results = engine.assess(_cto())
+
+    # There must be an Abstention for VISIT_WINDOW_AGGRESSIVENESS (from the gate,
+    # not from a missing cohort — the cohort IS present).
+    abstentions = [r for r in results if isinstance(r, Abstention)]
+    vwa_abstentions = [
+        a for a in abstentions if a.category is RiskCategory.VISIT_WINDOW_AGGRESSIVENESS
+    ]
+    assert len(vwa_abstentions) == 1, (
+        f"Expected exactly 1 gate-abstention for VISIT_WINDOW_AGGRESSIVENESS, got {vwa_abstentions}"
+    )
+
+    # There must be NO FlagCandidate for VISIT_WINDOW_AGGRESSIVENESS.
+    vwa_flags = [
+        r
+        for r in results
+        if isinstance(r, FlagCandidate) and r.category is RiskCategory.VISIT_WINDOW_AGGRESSIVENESS
+    ]
+    assert len(vwa_flags) == 0, (
+        f"Expected no FlagCandidate for VISIT_WINDOW_AGGRESSIVENESS when gate "
+        f"abstains, got {vwa_flags}"
+    )
+
+
 def test_ledger_bind_is_used_when_provided() -> None:
     captured: list[tuple[str, int]] = []
 

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from axentra.cto.feature_view import TrialFeatureView
 from axentra.cto.schema import CanonicalTrialObject
 from axentra.types import (
+    CitedPassage,
     ComparatorCohort,
     EvidenceBundle,
     FlagCandidate,
@@ -30,26 +31,39 @@ def _cohort_amendment_rate(cohort: ComparatorCohort) -> float:
     return n_amended / len(cohort.members)
 
 
+def content_hash_for(
+    comparator_nct_versions: list[tuple[str, str]],
+    cited_passages: list[CitedPassage],
+    cost_mapping: dict[str, float],
+) -> str:
+    """Return a deterministic sha256 hexdigest over the FULL evidence bundle.
+
+    Covers: sorted comparator (nct, version) pairs, sorted cited-passage
+    locators, and sorted cost_mapping items.  Public name — Task 16's ledger
+    will import this so both the ledger and non-ledger paths use ONE formula.
+    """
+    payload = {
+        "comparator_nct_versions": sorted(comparator_nct_versions),
+        "cited_passage_locators": sorted(p.passage_locator for p in cited_passages),
+        "cost_mapping": sorted(cost_mapping.items()),
+    }
+    encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _placeholder_evidence(cohort: ComparatorCohort) -> EvidenceBundle:
     """Build an EvidenceBundle with empty cited_passages for the ledger to fill.
 
-    The content_hash is a real sha256 over the comparator identity so the
-    bundle is stable and verifiable before passages are bound. There is
-    EXACTLY ONE definition of this helper in the codebase; Task 15
-    imports and reuses it for the stats flag.
+    The content_hash is computed via ``content_hash_for`` so there is EXACTLY
+    ONE hash formula in the codebase; Task 15 imports and reuses it for the
+    stats flag.
     """
     comparator_nct_versions: list[tuple[str, str]] = [(m.nct_id, m.version) for m in cohort.members]
-    payload = {
-        "query_fingerprint": cohort.query_fingerprint,
-        "comparator_nct_versions": comparator_nct_versions,
-    }
-    encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
-    content_hash = hashlib.sha256(encoded).hexdigest()
     return EvidenceBundle(
         comparator_nct_versions=comparator_nct_versions,
         cited_passages=[],
         cost_mapping={},
-        content_hash=content_hash,
+        content_hash=content_hash_for(comparator_nct_versions, [], {}),
     )
 
 

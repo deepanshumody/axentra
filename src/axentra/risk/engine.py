@@ -23,6 +23,7 @@ from axentra.risk.rules.engine import (
     RuleEngine,
     _cohort_amendment_rate,
     _placeholder_evidence,
+    content_hash_for,
 )
 from axentra.risk.soa_burden import SoaBurdenScorer
 from axentra.risk.stats.calibrate import CalibratedAbstentionGate
@@ -91,8 +92,15 @@ class RiskEngine:
         self.retriever = retriever
         self.ledger = ledger
 
-    def assess(self, cto: CanonicalTrialObject) -> list[FlagCandidate | Abstention]:
-        as_of = cto.design_date or date.today()
+    def assess(
+        self,
+        cto: CanonicalTrialObject,
+        as_of: date | None = None,
+    ) -> list[FlagCandidate | Abstention]:
+        # Effective as-of: caller-supplied > cto.design_date > today.
+        # Task 17's temporal backtest passes a historical cutoff for reproducibility;
+        # existing callers that pass nothing are unaffected.
+        effective_as_of = as_of or cto.design_date or date.today()
 
         cohorts: dict[RiskCategory, ComparatorCohort] = {}
         abstentions: list[Abstention] = []
@@ -118,8 +126,10 @@ class RiskEngine:
         candidates: list[FlagCandidate] = []
 
         # 2) Rule flags (only for rules whose category retrieved a cohort).
-        rule_engine = RuleEngine(rules=[r for r in self.rule_engine.rules if r.category in cohorts])
-        candidates.extend(rule_engine.evaluate(cto, cohort_provider))
+        active_rule_engine = RuleEngine(
+            rules=[r for r in self.rule_engine.rules if r.category in cohorts]
+        )
+        candidates.extend(active_rule_engine.evaluate(cto, cohort_provider))
 
         # 3) SoA-burden flag (uses the SOA_BURDEN cohort if present).
         soa_cohort = cohorts.get(RiskCategory.SOA_BURDEN)
@@ -129,7 +139,7 @@ class RiskEngine:
                 candidates.append(soa_flag)
 
         # 4) Stats flag for VISIT_WINDOW_AGGRESSIVENESS, gated. Owns its evidence.
-        stats_outcome = self._stats_flag(cto, cohorts, as_of)
+        stats_outcome = self._stats_flag(cto, cohorts, effective_as_of)
         if isinstance(stats_outcome, Abstention):
             abstentions.append(stats_outcome)
         elif stats_outcome is not None:
@@ -181,6 +191,9 @@ class RiskEngine:
         """Attach non-empty cited passages drawn from the flag's own cohort."""
         cited = _cited_from_cohort(flag.comparators)
         if self.ledger is not None:
+            # Task 16: ledger.bind MUST call content_hash_for(comparator_nct_versions,
+            # cited, cost_mapping) over the full bundle so hashes are consistent
+            # across the ledger and non-ledger paths.
             bundle = self.ledger.bind(flag, cited)
         else:
             base = flag.evidence
@@ -188,7 +201,12 @@ class RiskEngine:
                 comparator_nct_versions=base.comparator_nct_versions,
                 cited_passages=cited,
                 cost_mapping=base.cost_mapping,
-                content_hash=base.content_hash,
+                # Recompute over the FULL bundle (cited passages now included)
+                # so the hash covers the actual evidence shipped, not the stale
+                # placeholder hash that had empty cited_passages.
+                content_hash=content_hash_for(
+                    base.comparator_nct_versions, cited, base.cost_mapping
+                ),
             )
         return flag.model_copy(update={"evidence": bundle})
 
