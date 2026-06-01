@@ -20,10 +20,6 @@ def meets_kill_threshold(result: BacktestResult) -> bool:
     )
 
 
-# Private alias used by backtest.py (imported as _meets_threshold).
-_meets_threshold = meets_kill_threshold
-
-
 def apply_kill_threshold(
     results: list[BacktestResult],
 ) -> tuple[list[tuple[RiskCategory, str]], list[tuple[RiskCategory, str]]]:

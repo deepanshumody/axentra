@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 from axentra.cto.schema import CanonicalTrialObject
-from axentra.eval.kill_threshold import meets_kill_threshold
+from axentra.eval.kill_threshold import KILL
 from axentra.eval.metrics import coverage as coverage_metric
 from axentra.eval.metrics import ece as ece_metric
 from axentra.eval.metrics import fpr as fpr_metric
@@ -75,7 +75,11 @@ def temporal_backtest(
         if slice_name not in _SLICES:
             continue
 
-        events = ground_truth.get(cto.nct_id or "", [])
+        # Skip trials with no identifier — we cannot look them up in ground_truth,
+        # and counting them would silently corrupt precision/coverage.
+        if cto.nct_id is None:
+            continue
+        events = ground_truth.get(cto.nct_id, [])
         amended = _trial_amended_in_window(events, test_window)
 
         # Engine is queried as-of the train cutoff (forward-chaining: no leakage).
@@ -129,8 +133,13 @@ def temporal_backtest(
         false_pos_rate = fpr_metric(fp[key], tn[key])
         cov = coverage_metric(n_flagged[key], n_total[key])
         calibration_error = ece_metric(probs[key], labels[key], bins=10)
-        # Build a draft to check threshold, then construct the final result.
-        draft = BacktestResult(
+        passed = (
+            prec >= KILL["min_precision"]
+            and false_pos_rate <= KILL["max_fpr"]
+            and cov >= KILL["min_coverage"]
+            and calibration_error <= KILL["max_ece"]
+        )
+        result = BacktestResult(
             category=category,
             slice=slice_name,
             precision=prec,
@@ -138,8 +147,7 @@ def temporal_backtest(
             ece=calibration_error,
             coverage=cov,
             n=n_total[key],
-            passed=False,
+            passed=passed,
         )
-        result = draft.model_copy(update={"passed": meets_kill_threshold(draft)})
         results.append(result)
     return results

@@ -10,7 +10,7 @@ def precision(tp: int, fp: int) -> float:
 
 
 def fpr(fp: int, tn: int) -> float:
-    """False-positive rate. Returns 0.0 when there are no true negatives."""
+    """False-positive rate. Returns 0.0 when there are no negatives (fp + tn == 0)."""
     denom = fp + tn
     if denom == 0:
         return 0.0
