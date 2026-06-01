@@ -14,8 +14,14 @@ from axentra.cto.schema import CanonicalTrialObject
 from axentra.types import AmendmentEvent, ChangeCategory
 
 
-def _eligibility_projection(cto: CanonicalTrialObject) -> list[tuple[str, bool, str]]:
-    return [(e.text, e.is_inclusion, repr(e.structured)) for e in cto.eligibility]
+def _eligibility_projection(
+    cto: CanonicalTrialObject,
+) -> list[tuple[str, bool, dict[str, object] | None]]:
+    return [(e.text, e.is_inclusion, e.structured) for e in cto.eligibility]
+
+
+def _biomarkers_projection(cto: CanonicalTrialObject) -> list[tuple[str, str | None]]:
+    return [(b.symbol, b.hgnc_id) for b in cto.biomarkers]
 
 
 def _endpoint_projection(cto: CanonicalTrialObject) -> list[tuple[str, str, bool]]:
@@ -70,6 +76,8 @@ def diff_versions(
 
     if _eligibility_projection(prev) != _eligibility_projection(curr):
         changed_fields.append("eligibility")
+    if _biomarkers_projection(prev) != _biomarkers_projection(curr):
+        changed_fields.append("biomarkers")
     if _endpoint_projection(prev) != _endpoint_projection(curr):
         changed_fields.append("endpoint")
     if _soa_projection(prev) != _soa_projection(curr):

@@ -1,6 +1,7 @@
 from datetime import date
 
 from axentra.cto.schema import (
+    Biomarker,
     CanonicalTrialObject,
     EligibilityCriterion,
     Endpoint,
@@ -101,3 +102,29 @@ def test_diff_endpoint_change_detected() -> None:
     event = diff_versions(prev, curr, "1", "2", date(2023, 9, 1))
 
     assert "endpoint" in event.changed_fields
+
+
+def test_diff_biomarker_change_detected() -> None:
+    prev = _base_cto().model_copy(update={"biomarkers": [Biomarker(symbol="EGFR", hgnc_id="3236")]})
+    curr = prev.model_copy(
+        update={
+            "biomarkers": [
+                Biomarker(symbol="EGFR", hgnc_id="3236"),
+                Biomarker(symbol="KRAS", hgnc_id="6407"),
+            ]
+        }
+    )
+
+    event = diff_versions(prev, curr, "1", "2", date(2023, 9, 1))
+
+    assert "biomarkers" in event.changed_fields
+    assert "eligibility" not in event.changed_fields
+
+
+def test_diff_noop_biomarkers_not_flagged() -> None:
+    prev = _base_cto().model_copy(update={"biomarkers": [Biomarker(symbol="EGFR", hgnc_id="3236")]})
+    curr = prev.model_copy(update={"biomarkers": [Biomarker(symbol="EGFR", hgnc_id="3236")]})
+
+    event = diff_versions(prev, curr, "1", "2", date(2023, 9, 1))
+
+    assert event.changed_fields == []
