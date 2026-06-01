@@ -9,8 +9,8 @@ The gate has two jobs:
          below ``threshold``.
 
 Isotonic regression is delegated to ``sklearn.isotonic.IsotonicRegression``
-(as directed by the task spec). The conformal margin is the 90th-percentile
-absolute residual on a held-out calibration split.
+(sklearn is already a project dependency). The conformal margin is the
+90th-percentile absolute residual on a held-out calibration split.
 """
 
 from __future__ import annotations
@@ -51,7 +51,10 @@ class CalibratedAbstentionGate:
         The data are sorted by probability and split in half:
         * First half  → fits the ``IsotonicRegression`` map.
         * Second half → estimates the conformal delta as the 90th-percentile
-          absolute residual ``|label − calibrated_prob|``.
+          absolute residual ``|raw_prob − calibrated_prob|`` (i.e. the
+          magnitude of the isotonic correction).  This is a Phase-1 heuristic
+          for calibration uncertainty — it is **not** a finite-sample-coverage
+          conformal interval in the formal sense.
 
         Parameters
         ----------
@@ -106,7 +109,7 @@ class CalibratedAbstentionGate:
         Returns ``raw_prob`` unchanged when the gate has not been fitted.
         """
         if self._iso is None:
-            return float(raw_prob)
+            return float(min(1.0, max(0.0, raw_prob)))
         result: np.ndarray = self._iso.predict(np.asarray([raw_prob], dtype=float))
         return float(np.clip(result[0], 0.0, 1.0))
 

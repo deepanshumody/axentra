@@ -126,3 +126,11 @@ def test_apply_before_fit_uses_identity_calibration() -> None:
     calibrated_prob, abstain = gate.apply(RiskCategory.SOA_BURDEN, raw_prob=0.85, support=40)
     assert calibrated_prob == 0.85
     assert abstain is False
+
+
+def test_calibrate_unfitted_clamps_to_unit_interval() -> None:
+    """Unfitted identity path must clamp out-of-range inputs to [0.0, 1.0]."""
+    gate = CalibratedAbstentionGate(threshold=0.20, min_support=20)
+    assert gate.calibrate(1.5) == 1.0, "value above 1 should be clamped to 1.0"
+    assert gate.calibrate(-0.2) == 0.0, "value below 0 should be clamped to 0.0"
+    assert gate.calibrate(0.5) == 0.5, "in-range value should be returned unchanged"
