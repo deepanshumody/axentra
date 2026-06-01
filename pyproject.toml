@@ -56,6 +56,12 @@ plugins = ["pydantic.mypy"]
 module = ["lifelines.*", "pgvector.*", "sklearn.*", "pandas.*"]
 ignore_missing_imports = true
 
+# axentra.evidence.ledger is built in Task 16; RiskEngine forward-references it
+# under TYPE_CHECKING. Allow the not-yet-built module until Task 16 lands.
+[[tool.mypy.overrides]]
+module = ["axentra.evidence.ledger"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
