@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from axentra.cto.schema import CanonicalTrialObject, ScheduleOfAssessments
-from axentra.risk.rules.engine import _cohort_amendment_rate, _placeholder_evidence
+from axentra.risk.rules.engine import (
+    _cohort_amendment_rate,
+    _placeholder_evidence,
+    content_hash_for,
+)
 from axentra.types import ComparatorCohort, EvidenceBundle, FlagCandidate, RiskCategory
 
 _DEFAULT_PROCEDURE_WEIGHT = 1.0
@@ -41,11 +45,14 @@ class SoaBurdenScorer:
         if burden <= self.threshold:
             return None
         base_evidence = _placeholder_evidence(cohort)
+        comparator_nct_versions = base_evidence.comparator_nct_versions
+        cited_passages = base_evidence.cited_passages
+        cost_mapping = self._cost_mapping(cto.soa)
         evidence = EvidenceBundle(
-            comparator_nct_versions=base_evidence.comparator_nct_versions,
-            cited_passages=base_evidence.cited_passages,
-            cost_mapping=self._cost_mapping(cto.soa),
-            content_hash=base_evidence.content_hash,
+            comparator_nct_versions=comparator_nct_versions,
+            cited_passages=cited_passages,
+            cost_mapping=cost_mapping,
+            content_hash=content_hash_for(comparator_nct_versions, cited_passages, cost_mapping),
         )
         return FlagCandidate(
             flag_id="soa_burden",

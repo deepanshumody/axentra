@@ -13,6 +13,7 @@ from axentra.cto.schema import (
     StudyDesign,
     Visit,
 )
+from axentra.risk.rules.engine import content_hash_for
 from axentra.risk.soa_burden import SoaBurdenScorer
 from axentra.types import (
     AmendmentEvent,
@@ -169,3 +170,10 @@ def test_as_flag_cost_mapping_populated() -> None:
     assert flag is not None
     # biopsy appears in v1 + v2 → 5.0 + 5.0 = 10.0; pk appears once → 2.0
     assert flag.evidence.cost_mapping == {"biopsy": 10.0, "pk": 2.0}
+    # content_hash must be recomputed over the FULL final bundle (not the placeholder hash)
+    expected_hash = content_hash_for(
+        flag.evidence.comparator_nct_versions,
+        flag.evidence.cited_passages,
+        flag.evidence.cost_mapping,
+    )
+    assert flag.evidence.content_hash == expected_hash
