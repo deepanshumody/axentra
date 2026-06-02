@@ -1,0 +1,53 @@
+{
+  "nct_id": "NCT08000001",
+  "version": "2",
+  "submitted_date": "2023-09-20",
+  "title": "A Phase 2 Study of Drug AX-1 in EGFR-mutant NSCLC",
+  "protocolSection": {
+    "identificationModule": {
+      "nctId": "NCT08000001",
+      "briefTitle": "A Phase 2 Study of Drug AX-1 in EGFR-mutant NSCLC"
+    },
+    "sponsorCollaboratorsModule": {
+      "leadSponsor": {"name": "Axentra Oncology", "class": "INDUSTRY"}
+    },
+    "axentraExtensions": {
+      "therapeuticArea": "oncology",
+      "designDate": "2023-09-20",
+      "phase": "PHASE_2",
+      "design": {
+        "randomized": true,
+        "blinding": "DOUBLE",
+        "nArms": 2,
+        "plannedEnrollment": 90
+      },
+      "indication": {
+        "text": "Non-Small Cell Lung Cancer",
+        "meshId": "D002289"
+      },
+      "biomarkers": [
+        {"symbol": "EGFR", "hgncId": "HGNC:3236"}
+      ],
+      "arms": [
+        {"name": "AX-1", "armType": "EXPERIMENTAL"},
+        {"name": "Placebo", "armType": "PLACEBO_COMPARATOR"}
+      ],
+      "endpoints": [
+        {"name": "Progression-Free Survival", "kind": "time_to_event", "isPrimary": true},
+        {"name": "Objective Response Rate", "kind": "proportion", "isPrimary": false}
+      ],
+      "eligibility": [
+        {"text": "Histologically confirmed NSCLC", "isInclusion": true, "structured": {"diagnosis": "NSCLC"}},
+        {"text": "ECOG performance status 0 only", "isInclusion": true, "structured": {"ecog_max": 0}},
+        {"text": "Measurable disease per RECIST 1.1", "isInclusion": true, "structured": null},
+        {"text": "Prior EGFR TKI therapy", "isInclusion": false, "structured": null}
+      ],
+      "visits": [
+        {"name": "Screening", "day": -14, "windowDays": 3, "procedures": ["ct_scan", "bloods", "biopsy"]},
+        {"name": "Cycle 1 Day 1", "day": 1, "windowDays": 1, "procedures": ["dosing", "bloods", "ecg", "pk_sampling"]}
+      ],
+      "sponsor": {"name": "Axentra Oncology", "sponsorClass": "industry"},
+      "geographies": ["US", "EU"]
+    }
+  }
+}

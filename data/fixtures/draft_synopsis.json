@@ -1,0 +1,40 @@
+{
+  "protocolSection": {
+    "identificationModule": {
+      "nctId": "NCT-DRAFT-0001",
+      "briefTitle": "A Phase 2 Study of Investigational Agent in Advanced Solid Tumors"
+    },
+    "axentraExtensions": {
+      "therapeuticArea": "oncology",
+      "designDate": "2021-03-15",
+      "phase": "PHASE_2",
+      "sponsor": {"name": "Acme Oncology", "sponsorClass": "industry"},
+      "geographies": ["US", "EU"],
+      "indication": {"text": "Advanced Non-Small Cell Lung Cancer", "meshId": "D002289"},
+      "design": {"randomized": true, "blinding": "double", "nArms": 2, "plannedEnrollment": 140},
+      "biomarkers": [{"symbol": "EGFR", "hgncId": "HGNC:3236"}],
+      "arms": [
+        {"name": "Investigational Agent", "armType": "experimental"},
+        {"name": "Standard of Care", "armType": "active_comparator"}
+      ],
+      "eligibility": [
+        {"text": "Age >= 18 years", "isInclusion": true, "structured": {"min_age": 18}},
+        {"text": "ECOG performance status 0-1", "isInclusion": true, "structured": {"max_ecog": 1}},
+        {"text": "Histologically confirmed NSCLC with EGFR mutation", "isInclusion": true, "structured": null},
+        {"text": "Adequate hematologic and organ function", "isInclusion": true, "structured": null},
+        {"text": "Active brain metastases", "isInclusion": false, "structured": null},
+        {"text": "Prior treatment with an EGFR inhibitor", "isInclusion": false, "structured": null}
+      ],
+      "endpoints": [
+        {"name": "Objective Response Rate", "kind": "response", "isPrimary": true},
+        {"name": "Progression-Free Survival", "kind": "survival", "isPrimary": false},
+        {"name": "Overall Survival", "kind": "survival", "isPrimary": false}
+      ],
+      "visits": [
+        {"name": "Screening", "day": -14, "windowDays": 3, "procedures": ["labs", "ct", "ecg"]},
+        {"name": "Cycle 1 Day 1", "day": 1, "windowDays": 1, "procedures": ["labs", "ecg", "pk", "biopsy", "ct"]},
+        {"name": "Cycle 2 Day 1", "day": 22, "windowDays": 2, "procedures": ["labs", "ct"]}
+      ]
+    }
+  }
+}
