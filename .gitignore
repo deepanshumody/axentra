@@ -34,3 +34,6 @@ secrets/
 .pytest_cache/
 .ruff_cache/
 artifacts/
+
+# Design docs (kept local, not published)
+docs/superpowers/
