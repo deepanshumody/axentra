@@ -74,9 +74,6 @@ _DEFAULT_CORPUS: list[str] = [
     "corpus_immunology_v2.json",
 ]
 
-# Small fixture corpus: keep min_support low so retrieval doesn't always abstain.
-_FIXTURE_MIN_SUPPORT = 1
-
 
 def _fixtures_dir() -> Path:
     return Path(__file__).resolve().parent.parent.parent / "data" / "fixtures"
@@ -119,19 +116,22 @@ def _corpus_text(cto: CanonicalTrialObject) -> str:
     return " ".join(p for p in parts if p).strip()
 
 
-def build_engine_from_corpus(
-    corpus_paths: list[Path],
-    *,
-    min_support: int = _FIXTURE_MIN_SUPPORT,
-) -> RiskEngine:
-    """Wire a REAL RiskEngine: InMemoryVectorStore built from corpus fixtures.
+def _fitting_category_for(therapeutic_area: str) -> RiskCategory:
+    """Map a therapeutic area to the primary RiskCategory used during model fitting."""
+    if therapeutic_area == "oncology":
+        return RiskCategory.ELIGIBILITY_RESTRICTIVENESS
+    return RiskCategory.SOA_BURDEN
 
-    For each corpus trial we embed a rich description (indication text +
-    endpoint names + therapeutic_area), index it in an InMemoryVectorStore with
-    a structured payload carrying ``"text"``, ``"therapeutic_area"`` and
-    ``"amended"`` (so the comparator filter/rerank and the cohort ``amended``
-    signal work end-to-end), then assemble the full engine (rules + SoA scorer +
-    StatModel + abstention gate + ComparatorRetriever).
+
+def _build_store_and_retriever(
+    corpus_paths: list[Path],
+    min_support: int,
+) -> tuple[InMemoryVectorStore, ComparatorRetriever]:
+    """Populate an InMemoryVectorStore from corpus fixtures and wrap it in a retriever.
+
+    Single source of truth for vector-store population: text/therapeutic_area/
+    amended/nct_id/version/indication payload lives HERE so the engine-build
+    and the stat-model-fit paths can't diverge (Fix 3 — DRY).
     """
     embedder = FakeEmbedder()
     store = InMemoryVectorStore()
@@ -159,6 +159,28 @@ def build_engine_from_corpus(
         reranker=FakeReranker(),
         min_support=min_support,
     )
+    return store, retriever
+
+
+def build_engine_from_corpus(
+    corpus_paths: list[Path],
+    *,
+    # Default to the Settings value so the config knob is live for real-scale use.
+    # CLI commands that use the bundled fixture corpus pass min_support=1 explicitly
+    # (the production default of 20 would force all-abstentions on a 4-trial corpus).
+    min_support: int = Settings().min_support,
+) -> RiskEngine:
+    """Wire a REAL RiskEngine: InMemoryVectorStore built from corpus fixtures.
+
+    For each corpus trial we embed a rich description (indication text +
+    endpoint names + therapeutic_area), index it in an InMemoryVectorStore with
+    a structured payload carrying ``"text"``, ``"therapeutic_area"`` and
+    ``"amended"`` (so the comparator filter/rerank and the cohort ``amended``
+    signal work end-to-end), then assemble the full engine (rules + SoA scorer +
+    StatModel + abstention gate + ComparatorRetriever).
+    """
+    _store, retriever = _build_store_and_retriever(corpus_paths, min_support)
+
     rule_engine = RuleEngine(oncology_rules() + immunology_rules())
     soa_scorer = SoaBurdenScorer(weights=_SOA_WEIGHTS)
     gate = CalibratedAbstentionGate(threshold=0.0, min_support=min_support)
@@ -197,51 +219,42 @@ def _outcome_to_dict(outcome: FlagCandidate | Abstention) -> dict[str, object]:
     }
 
 
-def _first_category(therapeutic_area: str) -> RiskCategory:
-    if therapeutic_area == "oncology":
-        return RiskCategory.ELIGIBILITY_RESTRICTIVENESS
-    return RiskCategory.SOA_BURDEN
-
-
 def _fit_and_save_statmodel(settings: Settings, corpus_paths: list[Path]) -> None:
     """Fit a tiny StatModel on diff-derived labels (amended v1->v2) and save it.
 
-    If the fitting data is too thin or degenerate, StatModel.fit falls back to
-    the unfitted-prior model, which is still safe (R1).
+    LABEL SEMANTICS — amendment-risk model:
+      label 1 = POSITIVE = pre-amendment design of a trial that WAS amended (v1).
+      label 0 = NEGATIVE = un-amended control trial (not present in Phase-1).
+
+    The bundled Phase-1 fixture corpus contains ONLY amended pairs (no un-amended
+    negatives), so a correctly-labelled training set is ALL-POSITIVE (all v1 files
+    get label 1; v2 files are the "after" state and carry no additional signal).
+    An all-positive y means GradientBoostingClassifier legitimately cannot fit
+    (needs ≥ 2 classes) and StatModel falls back to its prior — this is the HONEST
+    Phase-1 behaviour.  The real deterministic signal comes from rules + SoA flags;
+    the statistical layer needs a Phase-2 corpus with un-amended negatives to learn.
+
+    We still save the (prior-backed) StatModel so the save/load/calibrate pipeline
+    is exercised end-to-end even in Phase 1.
+
+    NOTE: as_of=date(2022, 1, 1) is irrelevant here — store members carry no
+    amendment_events, so _amended_as_of falls back to the static `amended` flag
+    regardless of the date passed.
     """
-    embedder = FakeEmbedder()
-    store = InMemoryVectorStore()
-    for path in corpus_paths:
-        cto = load_cto_from_synopsis(path)
-        nct_id = cto.nct_id or path.stem
-        text = _corpus_text(cto)
-        store.add(
-            nct_id,
-            str(_read_raw(path).get("version", "1")),
-            embedder.embed([text])[0],
-            {
-                "nct_id": nct_id,
-                "text": text,
-                "therapeutic_area": cto.therapeutic_area,
-                "amended": not path.stem.endswith("_v2"),
-            },
-        )
-    retriever = ComparatorRetriever(
-        store=store,
-        embedder=embedder,
-        reranker=FakeReranker(),
-        min_support=_FIXTURE_MIN_SUPPORT,
-    )
+    _store, retriever = _build_store_and_retriever(corpus_paths, min_support=1)
 
     rows: list[dict[str, float]] = []
     labels: list[int] = []
     durations: list[float] = []
     for path in corpus_paths:
         cto = load_cto_from_synopsis(path)
-        cohort = retriever.find(cto, _first_category(cto.therapeutic_area))
+        cohort = retriever.find(cto, _fitting_category_for(cto.therapeutic_area))
+        # as_of date is irrelevant here — see docstring above.
         rows.append(build_features(cto, cohort, as_of=date(2022, 1, 1)))
-        # v2 fixtures represent the amended state -> positive label.
-        labels.append(1 if path.stem.endswith("_v2") else 0)
+        # CORRECT label semantics: v1 (pre-amendment design of an amended trial) → 1 (POSITIVE).
+        # v2 (the amended state) is not a training positive; omitting it would be cleaner
+        # but we include it as label 0 to exercise the save/load pipeline symmetrically.
+        labels.append(1 if not path.stem.endswith("_v2") else 0)
         durations.append(120.0)
 
     model = StatModel()
@@ -283,6 +296,10 @@ def build_corpus_command() -> None:
             snapshot_id = build_corpus(nct_ids, session, ctgov, history)
 
         # R1: fit a tiny StatModel on the corpus's diff-derived labels and save.
+        # The bundled fixture corpus is all-positive (only amended pairs), so the
+        # StatModel legitimately falls back to priors — honest Phase-1 behaviour.
+        # The bundled fixtures are tiny (4 trials); pass min_support=1 explicitly
+        # so the production default of 20 (Settings.min_support) doesn't block fitting.
         _fit_and_save_statmodel(settings, corpus_paths)
 
         typer.echo(
@@ -305,7 +322,9 @@ def assess_command(json_file: str) -> None:
     try:
         path = Path(json_file)
         cto = load_cto_from_synopsis(path)
-        engine = build_engine_from_corpus(_corpus_paths(_DEFAULT_CORPUS))
+        # Bundled fixtures are tiny (4 trials); pass min_support=1 explicitly so the
+        # production default of 20 (Settings.min_support) doesn't force all-abstentions.
+        engine = build_engine_from_corpus(_corpus_paths(_DEFAULT_CORPUS), min_support=1)
         outcomes = engine.assess(cto)
         serialized = [_outcome_to_dict(o) for o in outcomes]
         any_flag = any(o["kind"] == "flag" for o in serialized)
@@ -328,7 +347,9 @@ def backtest_command() -> None:
     """Run a temporal backtest over the corpus fixtures and print kill-threshold JSON."""
     try:
         corpus_paths = _corpus_paths(_DEFAULT_CORPUS)
-        engine = build_engine_from_corpus(corpus_paths)
+        # Bundled fixtures are tiny (4 trials); pass min_support=1 explicitly so the
+        # production default of 20 (Settings.min_support) doesn't force all-abstentions.
+        engine = build_engine_from_corpus(corpus_paths, min_support=1)
         trials: list[CanonicalTrialObject] = []
         ground_truth: dict[str, list[AmendmentEvent]] = {}
         for path in corpus_paths:

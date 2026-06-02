@@ -71,6 +71,12 @@ def test_assess_cli_returns_json_status() -> None:
             "SOA_BURDEN",
             "UNDERPOWERED_ASSUMPTION",
         }
+    # Every flag outcome must carry at least one cited passage (no black-box summaries).
+    for outcome in payload["outcomes"]:
+        if outcome["kind"] == "flag":
+            assert outcome["n_cited_passages"] > 0, (
+                f"flag {outcome.get('flag_id')} shipped with zero cited passages"
+            )
 
 
 def test_backtest_cli_returns_json_status() -> None:
@@ -81,13 +87,29 @@ def test_backtest_cli_returns_json_status() -> None:
     assert isinstance(payload["results"], list)
     assert isinstance(payload["passing"], list)
     assert isinstance(payload["disabled"], list)
+    # Both slices must appear in the results.
+    assert len(payload["results"]) > 0
+    result_slices = {r["slice"] for r in payload["results"]}
+    assert result_slices >= {"oncology", "immunology"}
+
+
+@pytest.mark.integration
+def test_build_corpus_cli_exits_ok() -> None:
+    """build-corpus CLI exits 0 and returns JSON with expected keys."""
+    result = runner.invoke(app, ["build-corpus"])
+    assert result.exit_code == 0, result.stdout
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "ok", f"expected status ok, got: {payload}"
+    assert "corpus_snapshot_id" in payload, "missing corpus_snapshot_id"
+    assert "n_studies" in payload, "missing n_studies"
+    assert "statmodel_path" in payload, "missing statmodel_path"
 
 
 def test_assess_engine_produces_cited_flags() -> None:
     # The engine must produce a list of FlagCandidate/Abstention, and EVERY
     # FlagCandidate must ship NON-EMPTY cited_passages ("no black-box summaries").
     cto = load_cto_from_synopsis(DRAFT)
-    engine = build_engine_from_corpus(CORPUS_FILES)
+    engine = build_engine_from_corpus(CORPUS_FILES, min_support=1)
     outcomes = engine.assess(cto)
     assert isinstance(outcomes, list)
     for outcome in outcomes:
@@ -119,7 +141,7 @@ def test_e2e_build_corpus_to_assess(session: object) -> None:
     assert snapshot_id.startswith("corpus-")
 
     cto = load_cto_from_synopsis(DRAFT)
-    engine = build_engine_from_corpus(CORPUS_FILES)
+    engine = build_engine_from_corpus(CORPUS_FILES, min_support=1)
     outcomes = engine.assess(cto)
     assert isinstance(outcomes, list)
     for outcome in outcomes:
@@ -129,7 +151,7 @@ def test_e2e_build_corpus_to_assess(session: object) -> None:
 
 
 def test_temporal_backtest_reports_both_slices_e2e() -> None:
-    engine = build_engine_from_corpus(CORPUS_FILES)
+    engine = build_engine_from_corpus(CORPUS_FILES, min_support=1)
     onc = load_cto_from_synopsis(FIXTURES / "corpus_oncology_v1.json")
     imm = load_cto_from_synopsis(FIXTURES / "corpus_immunology_v1.json")
     assert onc.therapeutic_area == "oncology"

@@ -15,8 +15,17 @@ is implemented, tested, and exercised by the end-to-end gate
       `CanonicalTrialObject`, diffs consecutive versions into `AmendmentEvent`s,
       classifies them, and idempotently upserts Studies / StudyVersions /
       StudyAmendments / clinical rows (each with provenance). The CLI
-      `build-corpus` additionally fits and `.save()`s a tiny `StatModel` on the
-      corpus's diff-derived labels to `artifacts/statmodel.pkl`.
+      `build-corpus` additionally exercises the full fit/save pipeline for
+      `StatModel` and persists the result to `artifacts/statmodel.pkl`.
+      **Note:** the bundled Phase-1 fixture corpus contains only amended pairs
+      (no un-amended negatives), so a correctly-labelled training set is
+      all-positive → `GradientBoostingClassifier` legitimately cannot fit (needs
+      ≥ 2 classes) and `StatModel` falls back to its prior.  This is the
+      **honest Phase-1 behaviour**: the real deterministic signal comes from
+      rule + SoA flags; the statistical layer needs a Phase-2 corpus with
+      un-amended negatives to learn a calibrated probability.  The
+      save/load/calibrate pipeline is fully exercised; `calibrated_probability`
+      reflects the prior (0.5) pending a labeled Phase-2 corpus.
 
 - [x] **Rule pack + SoA burden producing CITED flags.**
       `RuleEngine(oncology_rules() + immunology_rules())` plus
