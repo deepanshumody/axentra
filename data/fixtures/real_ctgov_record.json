@@ -1,0 +1,49 @@
+{
+  "protocolSection": {
+    "identificationModule": {
+      "nctId": "NCT04000001",
+      "briefTitle": "A Phase 2 Study of an EGFR Inhibitor in EGFR-Mutated Advanced NSCLC",
+      "officialTitle": "A Phase 2, Open-Label Study of EGFR-TKI Monotherapy in Participants With EGFR Exon 19/21 Mutated Advanced Non-Small Cell Lung Cancer"
+    },
+    "statusModule": {
+      "overallStatus": "COMPLETED",
+      "studyFirstSubmitDate": "2019-08-12",
+      "lastUpdateSubmitDate": "2022-04-30"
+    },
+    "sponsorCollaboratorsModule": {
+      "leadSponsor": {"name": "Sanitized Oncology Sponsor", "class": "INDUSTRY"}
+    },
+    "conditionsModule": {
+      "conditions": ["Non-Small Cell Lung Cancer", "EGFR Gene Mutation"],
+      "keywords": ["EGFR", "NSCLC", "exon 19 deletion", "L858R", "tyrosine kinase inhibitor"]
+    },
+    "designModule": {
+      "phases": ["PHASE2"],
+      "designInfo": {
+        "allocation": "NON_RANDOMIZED",
+        "interventionModel": "SINGLE_GROUP",
+        "maskingInfo": {"masking": "NONE"}
+      },
+      "enrollmentInfo": {"count": 88, "type": "ESTIMATED"}
+    },
+    "armsInterventionsModule": {
+      "armGroups": [
+        {"label": "EGFR-TKI Monotherapy", "type": "EXPERIMENTAL", "description": "Oral EGFR-TKI once daily."}
+      ]
+    },
+    "outcomesModule": {
+      "primaryOutcomes": [
+        {"measure": "Objective Response Rate (ORR)", "description": "Proportion of participants with confirmed complete or partial response per RECIST v1.1.", "timeFrame": "Up to 24 months"}
+      ],
+      "secondaryOutcomes": [
+        {"measure": "Progression-Free Survival (PFS)", "description": "Time from first dose to documented disease progression or death.", "timeFrame": "Up to 24 months"},
+        {"measure": "Overall Survival (OS)", "description": "Time from first dose to death from any cause.", "timeFrame": "Up to 36 months"}
+      ]
+    },
+    "eligibilityModule": {
+      "eligibilityCriteria": "Inclusion Criteria:\n\n* Histologically confirmed advanced non-small cell lung cancer.\n* Documented EGFR activating mutation (exon 19 deletion or L858R).\n* ECOG performance status 0 or 1.\n\nExclusion Criteria:\n\n* Prior treatment with an EGFR tyrosine kinase inhibitor.\n* Symptomatic central nervous system metastases.",
+      "sex": "ALL",
+      "minimumAge": "18 Years"
+    }
+  }
+}
