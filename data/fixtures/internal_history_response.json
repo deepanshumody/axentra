@@ -1,0 +1,36 @@
+{
+  "studyVersions": [
+    {
+      "version": "1",
+      "submittedDate": "2021-04-12",
+      "study": {
+        "protocolSection": {
+          "identificationModule": {
+            "nctId": "NCT04000001",
+            "briefTitle": "A Study of Anti-EGFR Therapy in Advanced NSCLC"
+          },
+          "statusModule": {
+            "studyFirstSubmitDate": "2021-04-12",
+            "lastUpdateSubmitDate": "2021-04-12"
+          }
+        }
+      }
+    },
+    {
+      "version": "2",
+      "submittedDate": "2022-01-09",
+      "study": {
+        "protocolSection": {
+          "identificationModule": {
+            "nctId": "NCT04000001",
+            "briefTitle": "A Study of Anti-EGFR Therapy in Advanced NSCLC"
+          },
+          "statusModule": {
+            "studyFirstSubmitDate": "2021-04-12",
+            "lastUpdateSubmitDate": "2022-01-09"
+          }
+        }
+      }
+    }
+  ]
+}
