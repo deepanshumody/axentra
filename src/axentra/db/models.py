@@ -48,6 +48,7 @@ class Study(Base, _TenantMixin):
     indication_text: Mapped[str] = mapped_column(String, nullable=False)
     indication_mesh_id: Mapped[str | None] = mapped_column(String, nullable=True)
     therapeutic_area: Mapped[str] = mapped_column(String, nullable=False)
+    biomarker_family: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class StudyVersion(Base, _TenantMixin):

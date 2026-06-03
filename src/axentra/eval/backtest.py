@@ -8,6 +8,7 @@ from axentra.eval.metrics import coverage as coverage_metric
 from axentra.eval.metrics import ece as ece_metric
 from axentra.eval.metrics import fpr as fpr_metric
 from axentra.eval.metrics import precision as precision_metric
+from axentra.eval.slice import SliceFn, slice_by_therapeutic_area
 from axentra.risk.engine import RiskEngine
 from axentra.types import (
     Abstention,
@@ -35,6 +36,7 @@ def temporal_backtest(
     ground_truth: dict[str, list[AmendmentEvent]],
     train_cutoff: date,
     test_window: tuple[date, date],
+    slice_of: SliceFn = slice_by_therapeutic_area,
 ) -> list[BacktestResult]:
     """Forward-chaining temporal backtest, one BacktestResult per (category, slice).
 
@@ -43,7 +45,12 @@ def temporal_backtest(
     test window at decision time. For each trial the engine emits FlagCandidates
     with ``as_of=train_cutoff``; a flag is a true positive iff the trial was
     substantially amended inside ``test_window``. Results are bucketed by
-    RiskCategory and by the trial's therapeutic_area (the BacktestResult.slice).
+    RiskCategory and by ``slice_of(cto)``.
+
+    ``slice_of`` defaults to :func:`slice_by_therapeutic_area`, which reproduces
+    the Phase-1 behavior exactly: only the ``{"oncology", "immunology"}``
+    whitelist is scored. A custom slicer (e.g. by biomarker family) accepts
+    every slice value it returns — no therapeutic-area whitelist is applied.
     """
     start, end = test_window
 
@@ -71,8 +78,10 @@ def temporal_backtest(
         # Forward-chaining split: skip trials designed after the train cutoff.
         if cto.design_date is not None and cto.design_date > train_cutoff:
             continue
-        slice_name = cto.therapeutic_area
-        if slice_name not in _SLICES:
+        slice_name = slice_of(cto)
+        # Whitelist filtering is part of Phase-1 therapeutic-area behavior ONLY.
+        # A custom slicer (e.g. biomarker family) accepts whatever it returns.
+        if slice_of is slice_by_therapeutic_area and slice_name not in _SLICES:
             continue
 
         # Skip trials with no identifier — we cannot look them up in ground_truth,

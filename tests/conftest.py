@@ -18,6 +18,7 @@ from psycopg import sql
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from axentra.config import Settings
 from axentra.db.models import Base
 
 _ADMIN_DSN = "postgresql://axentra:axentra@localhost:5432/axentra"
@@ -52,17 +53,19 @@ def session(db_url: str) -> Iterator[Session]:
         with engine.begin() as conn:
             conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
         Base.metadata.create_all(engine)
-        # comparator_vectors uses a hand-written vector(16) column that is not
+        # comparator_vectors uses a hand-written vector(N) column that is not
         # represented in the ORM Base; create it explicitly to mirror the
-        # 0001_initial Alembic migration so PgVectorStore integration tests work.
+        # 0001_initial + 0002_phase2 Alembic migrations so PgVectorStore
+        # integration tests work at the configurable real_embedding_dim.
+        _dim = Settings().real_embedding_dim
         with engine.begin() as conn:
             conn.exec_driver_sql(
-                """
+                f"""
                 CREATE TABLE IF NOT EXISTS comparator_vectors (
                     id SERIAL PRIMARY KEY,
                     nct_id VARCHAR NOT NULL,
                     version VARCHAR NOT NULL,
-                    embedding vector(16) NOT NULL,
+                    embedding vector({_dim}) NOT NULL,
                     payload JSONB NOT NULL,
                     tenant_id VARCHAR NOT NULL DEFAULT 'public',
                     consent_flag BOOLEAN NOT NULL DEFAULT false

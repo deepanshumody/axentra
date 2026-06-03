@@ -22,9 +22,10 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+import httpx
 import typer
 
-from axentra.comparator.embeddings import FakeEmbedder, FakeReranker
+from axentra.comparator.embeddings import Embedder, FakeEmbedder, FakeReranker
 from axentra.comparator.retrieve import ComparatorRetriever
 from axentra.comparator.store import InMemoryVectorStore
 from axentra.config import Settings
@@ -33,6 +34,7 @@ from axentra.cto.schema import CanonicalTrialObject
 from axentra.db.engine import make_sessionmaker
 from axentra.eval.backtest import temporal_backtest
 from axentra.eval.kill_threshold import apply_kill_threshold
+from axentra.ingest.cohort import NctSpec
 from axentra.ingest.ctgov import CtGovRecord, to_cto
 from axentra.ingest.fakes import FakeCtGovClient, FakeHistoryClient
 from axentra.risk.engine import RiskEngine
@@ -189,6 +191,58 @@ def build_engine_from_corpus(
     model_path = Path(settings.statmodel_path)
     stat_model = StatModel.load(model_path) if model_path.exists() else StatModel()
 
+    return RiskEngine(
+        rule_engine=rule_engine,
+        soa_scorer=soa_scorer,
+        stat_model=stat_model,
+        gate=gate,
+        retriever=retriever,
+    )
+
+
+def build_engine_from_ctos(
+    ctos: list[CanonicalTrialObject],
+    *,
+    min_support: int,
+    embedder: Embedder | None = None,
+) -> RiskEngine:
+    """Wire a REAL RiskEngine from CTOs (R1) -- no synopsis-loader / snapshot path.
+
+    Populates an :class:`InMemoryVectorStore` from the given CTOs (embedding the
+    same rich indication + endpoint-name + therapeutic_area text the fixture path
+    uses), then assembles rules + SoA scorer + StatModel + abstention gate +
+    retriever. ``embedder`` lets the OFFLINE probe inject a :class:`FakeEmbedder`
+    and the LIVE probe inject a real one (R10). Defaults to ``FakeEmbedder`` for
+    hermetic call sites.
+    """
+    emb: Embedder = embedder if embedder is not None else FakeEmbedder()
+    store = InMemoryVectorStore()
+    for cto in ctos:
+        nct_id = cto.nct_id or "UNKNOWN"
+        text = _corpus_text(cto)
+        vector = emb.embed([text])[0]
+        payload: dict[str, object] = {
+            "nct_id": nct_id,
+            "version": "1",
+            "text": text,
+            "therapeutic_area": cto.therapeutic_area,
+            "amended": True,
+            "indication": cto.indication.text,
+        }
+        store.add(nct_id, "1", vector, payload)
+
+    retriever = ComparatorRetriever(
+        store=store,
+        embedder=emb,
+        reranker=FakeReranker(),
+        min_support=min_support,
+    )
+    rule_engine = RuleEngine(oncology_rules() + immunology_rules())
+    soa_scorer = SoaBurdenScorer(weights=_SOA_WEIGHTS)
+    gate = CalibratedAbstentionGate(threshold=0.0, min_support=min_support)
+    settings = Settings()
+    model_path = Path(settings.statmodel_path)
+    stat_model = StatModel.load(model_path) if model_path.exists() else StatModel()
     return RiskEngine(
         rule_engine=rule_engine,
         soa_scorer=soa_scorer,
@@ -413,6 +467,265 @@ def backtest_command() -> None:
                 }
             )
         )
+    except Exception as exc:  # noqa: BLE001 — surface as JSON status, never stderr.
+        typer.echo(json.dumps({"status": "error", "error": str(exc)}))
+
+
+def _ctgov_async_client() -> httpx.AsyncClient:
+    """An httpx.AsyncClient pointed at clinicaltrials.gov (fix 6: relative search GET).
+
+    The CtGovSearchClient/InternalHistoryClient issue relative ``/api/...`` GETs,
+    so the transport MUST carry ``base_url="https://clinicaltrials.gov"``.
+    """
+    settings = Settings()
+    limits = httpx.Limits(max_connections=settings.scrape_max_connections)
+    return httpx.AsyncClient(
+        base_url="https://clinicaltrials.gov",
+        timeout=30.0,
+        limits=limits,
+    )
+
+
+@app.command("scrape")
+def scrape_command(
+    snapshot_dir: str = typer.Option(None, "--snapshot-dir"),
+    max_rpm: int = typer.Option(None, "--max-rpm"),
+) -> None:
+    """Scrape the biomarker worklist's version histories to raw JSON snapshots.
+
+    Idempotent + resumable (ScrapeLedger). Errors -> STDOUT JSON, exit 0.
+    Prints a ScrapeResult (R3: n_requested/n_done/n_failed/n_skipped).
+    """
+    import asyncio
+
+    from axentra.ingest.cohort import CtGovSearchClient, build_worklist
+    from axentra.ingest.history_int import InternalHistoryClient
+    from axentra.ingest.scrape_ledger import ScrapeLedger
+    from axentra.ingest.scrape_runner import ScrapeRunner
+
+    try:
+        settings = Settings()
+        out_dir = snapshot_dir or settings.corpus_raw_dir
+        rpm = max_rpm if max_rpm is not None else settings.scrape_max_rpm
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+
+        async def _run() -> dict[str, object]:
+            limits = httpx.Limits(max_connections=settings.scrape_max_connections)
+            # fix 6: base_url is required — the search GET is a relative path.
+            async with httpx.AsyncClient(
+                base_url="https://clinicaltrials.gov",
+                timeout=30.0,
+                limits=limits,
+            ) as transport:
+                search = CtGovSearchClient(transport)
+                # fix 6: build_worklist is a coroutine — await it directly.
+                worklist = await build_worklist(settings.biomarker_families, search)
+                history = InternalHistoryClient(transport)
+                ledger = ScrapeLedger(str(Path(out_dir) / "scrape_ledger.sqlite"))
+                runner = ScrapeRunner(
+                    history_client=history,
+                    ledger=ledger,
+                    snapshot_dir=out_dir,
+                    max_rpm=rpm,
+                    max_connections=settings.scrape_max_connections,
+                )
+                # fix 7: the runner resumes via ledger.pending(worklist) internally.
+                result = await runner.run(worklist)
+                return {
+                    "status": "ok",
+                    "n_requested": result.n_requested,
+                    "n_done": result.n_done,
+                    "n_failed": result.n_failed,
+                    "n_skipped": result.n_skipped,
+                    "snapshot_dir": out_dir,
+                }
+
+        payload = asyncio.run(_run())
+        typer.echo(json.dumps(payload))
+    except Exception as exc:  # noqa: BLE001 — surface as JSON status, never stderr.
+        typer.echo(json.dumps({"status": "error", "error": str(exc)}))
+
+
+def _resolve_worklist(snapshot_dir: str) -> list[NctSpec]:
+    """Rebuild the family-tagged worklist for an offline corpus/probe run.
+
+    fix 7: the ledger has NO ``done_specs()``; the worklist (which carries the
+    biomarker family per NCT) is rebuilt from the search API via ``build_worklist``
+    and then narrowed to NCTs already ``done`` in the ledger, so the downstream
+    corpus build/probe runs offline against the snapshots actually on disk.
+    """
+    import asyncio
+
+    from axentra.ingest.cohort import CtGovSearchClient, build_worklist
+    from axentra.ingest.scrape_ledger import ScrapeLedger
+
+    settings = Settings()
+    ledger = ScrapeLedger(str(Path(snapshot_dir) / "scrape_ledger.sqlite"))
+
+    async def _build() -> list[NctSpec]:
+        async with _ctgov_async_client() as transport:
+            search = CtGovSearchClient(transport)
+            return await build_worklist(settings.biomarker_families, search)
+
+    worklist = asyncio.run(_build())
+    # Keep only NCTs whose snapshot is recorded done in the ledger.
+    return [spec for spec in worklist if ledger.is_done(spec.nct_id)]
+
+
+@app.command("build-real-corpus")
+def build_real_corpus_command(
+    snapshot_dir: str = typer.Option(None, "--snapshot-dir"),
+) -> None:
+    """Build the real corpus from scraped snapshots; print persisted study count.
+
+    R11: n_studies is the count of Study rows ACTUALLY PERSISTED (queried from the
+    session), NOT len(worklist).
+    """
+    from axentra.corpus.build_real import build_real_corpus
+    from axentra.db.models import Study
+
+    try:
+        settings = Settings()
+        out_dir = snapshot_dir or settings.corpus_raw_dir
+        worklist = _resolve_worklist(out_dir)
+
+        session_factory = make_sessionmaker(settings)
+        with session_factory() as session:
+            snapshot_id = build_real_corpus(worklist, session, out_dir)
+            n_studies = session.query(Study).count()  # R11: ACTUALLY persisted.
+        typer.echo(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "corpus_snapshot_id": snapshot_id,
+                    "n_studies": n_studies,
+                    "snapshot_dir": out_dir,
+                }
+            )
+        )
+    except Exception as exc:  # noqa: BLE001 — surface as JSON status, never stderr.
+        typer.echo(json.dumps({"status": "error", "error": str(exc)}))
+
+
+@app.command("phase2-probe")
+def phase2_probe_command(
+    as_of: str = typer.Option(..., "--as-of"),
+    snapshot_dir: str = typer.Option(None, "--snapshot-dir"),
+    label_kappa: float = typer.Option(None, "--label-kappa"),
+) -> None:
+    """Run the GO/NO-GO probe and write docs/phase2/GONOGO_REPORT.md.
+
+    LIVE path (R10): uses a REAL embedder via select_embedder so the precision
+    number is genuine.
+    """
+    from axentra.comparator.embeddings import select_embedder
+    from axentra.phase2_probe import render_gonogo_md, run_gonogo
+
+    try:
+        settings = Settings()
+        out_dir = snapshot_dir or settings.corpus_raw_dir
+        cutoff = date.fromisoformat(as_of)
+        # Test window = the year following the cutoff (amendments scored against it).
+        test_window = (cutoff, date(cutoff.year + 1, cutoff.month, cutoff.day))
+
+        worklist = _resolve_worklist(out_dir)
+        embedder = select_embedder(settings)  # REAL embedder for the genuine number.
+        session_factory = make_sessionmaker(settings)
+        with session_factory() as session:
+            summary = run_gonogo(
+                session,
+                out_dir,
+                worklist,
+                train_cutoff=cutoff,
+                test_window=test_window,
+                label_kappa=label_kappa,
+                embedder=embedder,
+            )
+
+        report_path = Path("docs/phase2/GONOGO_REPORT.md")
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(render_gonogo_md(summary), encoding="utf-8")
+
+        typer.echo(
+            json.dumps(
+                {
+                    "status": "ok",
+                    "report_path": str(report_path),
+                    "k_shown": summary.k_shown,
+                    "m_total": summary.m_total,
+                    "overall_precision": summary.overall_precision,
+                    "rows": [
+                        {
+                            "category": r.category.value,
+                            "family": r.slice,
+                            "precision": r.precision,
+                            "wilson_lb": r.wilson_lb,
+                            "n": r.n,
+                            "passed": r.passed,
+                        }
+                        for r in summary.rows
+                    ],
+                }
+            )
+        )
+    except Exception as exc:  # noqa: BLE001 — surface as JSON status, never stderr.
+        typer.echo(json.dumps({"status": "error", "error": str(exc)}))
+
+
+adjudicate_app = typer.Typer(add_completion=False, help="Clinician label adjudication.")
+app.add_typer(adjudicate_app, name="adjudicate")
+
+
+@adjudicate_app.command("export")
+def adjudicate_export_command(
+    out: str = typer.Option(..., "--out"),
+    n: int = typer.Option(200, "--n"),
+    seed: int = typer.Option(42, "--seed"),
+    snapshot_dir: str = typer.Option(None, "--snapshot-dir"),
+) -> None:
+    """Sample N amendment diffs and export a labeling CSV for a clinician."""
+    from axentra.eval.adjudication import export_for_labeling, sample_diffs
+    from axentra.phase2_probe import _build_trials_and_ground_truth
+
+    try:
+        settings = Settings()
+        out_dir = snapshot_dir or settings.corpus_raw_dir
+        worklist = _resolve_worklist(out_dir)
+
+        # Reuse the probe's diff -> AmendmentEvent path to gather candidates.
+        _trials, ground_truth, _lookup = _build_trials_and_ground_truth(out_dir, worklist)
+        all_events = [ev for events in ground_truth.values() for ev in events]
+        sample = sample_diffs(all_events, n=n, seed=seed)
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        export_for_labeling(sample, out)
+        typer.echo(json.dumps({"status": "ok", "out": out, "n_sampled": len(sample)}))
+    except Exception as exc:  # noqa: BLE001 — surface as JSON status, never stderr.
+        typer.echo(json.dumps({"status": "error", "error": str(exc)}))
+
+
+@adjudicate_app.command("score")
+def adjudicate_score_command(
+    in_path: str = typer.Option(..., "--in"),
+    snapshot_dir: str = typer.Option(None, "--snapshot-dir"),
+) -> None:
+    """Score a clinician-labeled CSV: print Cohen's kappa + agreement + n (R7).
+
+    R7: the subcommand is ``score`` (never ``report``), matching Task 14's
+    ``adjudication_report``/``load_labels`` functions.
+    """
+    from axentra.eval.adjudication import adjudication_report, load_labels
+    from axentra.phase2_probe import _build_trials_and_ground_truth
+
+    try:
+        settings = Settings()
+        out_dir = snapshot_dir or settings.corpus_raw_dir
+        worklist = _resolve_worklist(out_dir)
+
+        _trials, ground_truth, _lookup = _build_trials_and_ground_truth(out_dir, worklist)
+        all_events = [ev for events in ground_truth.values() for ev in events]
+        labels = load_labels(in_path)
+        report = adjudication_report(all_events, labels)
+        typer.echo(json.dumps({"status": "ok", **report}))
     except Exception as exc:  # noqa: BLE001 — surface as JSON status, never stderr.
         typer.echo(json.dumps({"status": "error", "error": str(exc)}))
 

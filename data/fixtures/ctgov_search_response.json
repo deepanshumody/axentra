@@ -1,0 +1,14 @@
+{
+  "": {
+    "studies": [
+      {"protocolSection": {"identificationModule": {"nctId": "NCT01000001"}}},
+      {"protocolSection": {"identificationModule": {"nctId": "NCT01000002"}}}
+    ],
+    "nextPageToken": "PAGE2"
+  },
+  "PAGE2": {
+    "studies": [
+      {"protocolSection": {"identificationModule": {"nctId": "NCT01000003"}}}
+    ]
+  }
+}
