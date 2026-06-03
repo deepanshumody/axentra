@@ -37,11 +37,14 @@ def test_pgvector_store_add_and_query(session: object) -> None:
     """PgVectorStore round-trips vectors through the comparator_vectors table."""
     from sqlalchemy.orm import Session
 
+    from axentra.config import Settings
+
     assert isinstance(session, Session)
     pg_store: VectorStore = PgVectorStore(session)
 
-    vec_a = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-    vec_b = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    dim = Settings().real_embedding_dim
+    vec_a = [1.0] + [0.0] * (dim - 1)
+    vec_b = [0.0] * (dim - 1) + [1.0]
 
     pg_store.add("PG_NCT1", "1", vec_a, {"therapeutic_area": "oncology"})
     pg_store.add("PG_NCT2", "1", vec_b, {"therapeutic_area": "immunology"})
@@ -60,14 +63,17 @@ def test_pgvector_store_k_limit(session: object) -> None:
     """PgVectorStore respects k parameter."""
     from sqlalchemy.orm import Session
 
+    from axentra.config import Settings
+
     assert isinstance(session, Session)
     pg_store = PgVectorStore(session)
 
+    dim = Settings().real_embedding_dim
     for i in range(5):
-        vec = [0.0] * 16
-        vec[i % 16] = 1.0
+        vec = [0.0] * dim
+        vec[i % dim] = 1.0
         pg_store.add(f"PG_K{i}", "1", vec, {"i": i})
 
-    query_vec = [1.0] + [0.0] * 15
+    query_vec = [1.0] + [0.0] * (dim - 1)
     results = pg_store.query(query_vec, k=3)
     assert len(results) == 3
